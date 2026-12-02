@@ -85,6 +85,14 @@ export interface PreconditionConfig {
   paths?: string[];
   dlcAppId?: number;
   depotIds?: number[];
+  /** Human name of the component a `component-version` check reads. */
+  component?: string;
+  /** Version requirement such as `>=5.4.19`, `=4.6.57`, or `^1.2.3`. */
+  expect?: string;
+  /** Reader for a `component-version` check: PE file version, text pattern, or auto. */
+  source?: "auto" | "file" | "text";
+  /** Regular expression used by the `text` source; group 1 is the version. */
+  pattern?: string;
 }
 
 export interface CheckResult {

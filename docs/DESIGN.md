@@ -270,9 +270,17 @@ Supported types:
 | `game-not-running` | Game process is not running | — |
 | `proton-prefix` | Proton prefix exists, or the native build needs no prefix | — |
 | `disk-free` | Free space at the TV root, game library, or install target | `bytes` or `reserveBytes`, `scope: "tv" \| "game" \| "target"` |
-| `path-exists` | A file/dir exists under home, game, TV root, or target | `path` or `paths`, `scope: "home" \| "game" \| "tv" \| "target"` |
+| `path-exists` | A file/dir exists under home, game, TV root, or target. With `expect`, also checks its version | `path` or `paths`, `scope: "home" \| "game" \| "tv" \| "target"`, optional `component`, `expect`, `source`, `pattern` |
 | `dlc-installed` | Steam manifest, installed depot, or DLC paths | `dlcAppId`, `depotIds`, `paths` |
+| `component-version` | A runtime/component version read from a PE file or text pattern | `component`, `path` or `paths`, `scope`, `source`, `pattern`, `expect` |
 | `manual` | User confirms in the app | `hint` |
+
+`path-exists` with `expect` is the compatible form of the generic version gate:
+older ModSync builds check presence and ignore the extra version fields, while
+current builds check the version. `component-version` is the dedicated type for
+packs that do not need that fallback. A check type a build does not know is kept
+and reported as unenforced rather than invalidating the pack. See
+[`REQUIREMENTS.md`](REQUIREMENTS.md).
 
 Each check returns `pass`, `fail`, or `unknown`. A required `fail` blocks the
 install. A required `unknown` also blocks unless the pack sets

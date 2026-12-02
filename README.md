@@ -3,8 +3,9 @@
 Reusable mod-pack deployment for Windows and SteamOS. **v1 is mods only** — no
 save transfer, no save payload, no save prompts.
 
-The first packs are **ELDEN RING + Graceborne**, **Baldur's Gate 3**, and the
-four Steam **Infinity Engine Enhanced Editions** (BG1EE, BG2EE, IWDEE, PSTEE).
+The first packs are **ELDEN RING + Graceborne**, **Baldur's Gate 3**, the four
+Steam **Infinity Engine Enhanced Editions** (BG1EE, BG2EE, IWDEE, PSTEE), and
+**Outward Definitive Edition** with BepInEx.
 The core is game-agnostic: a pack manifest, a game driver, and platform
 decorators. Skyrim, Icewind Dale II, and EET are added later.
 
@@ -189,6 +190,8 @@ the game is closed.
 
 - Reads the pack manifest from the PC, shows its notes, and evaluates its
   structured preconditions (game installed/build, prefix, disk, DLC files).
+- Verifies component versions declared by the pack, such as Outward's Unity and
+  Mono profile, and blocks the install when a required version is missing.
 - Verifies the game build declared by the pack and the Proton prefix.
 - Refuses to install while the game is running.
 - Downloads each file with SHA-256 verification; writes to a staging version.
@@ -204,6 +207,7 @@ the game is closed.
 - [`docs/SERVER-CONSOLE.md`](docs/SERVER-CONSOLE.md) - Server app, pack library, token, tray, and sign-in start
 - [`docs/TRANSPORT.md`](docs/TRANSPORT.md) — HTTP pull, token, firewall/VPN
 - [`docs/DRIVERS.md`](docs/DRIVERS.md) — drivers and the Infinity Engine family
+- [`docs/REQUIREMENTS.md`](docs/REQUIREMENTS.md) — generic version requirements and per-game heuristics
 - [`docs/INFINITY-ENGINE.md`](docs/INFINITY-ENGINE.md) — BG1EE/BG2EE/IWDEE/PSTEE snapshot design
 - [`docs/TESTING.md`](docs/TESTING.md) — manual acceptance test (install, resume, rollback)
 - [`docs/CONTRACT-TESTS.md`](docs/CONTRACT-TESTS.md) — automated black-box suite and refactor rules

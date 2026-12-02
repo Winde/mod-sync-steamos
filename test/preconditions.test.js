@@ -28,10 +28,25 @@ test("notes accept strings and objects, reject bad tone", () => {
   assert.throws(() => validateNotes([{ body: "B", tone: "loud" }]), /tone/);
 });
 
-test("preconditions reject unknown types and duplicate ids", () => {
-  assert.throws(() => validatePreconditions([{ id: "a", type: "nope" }]), /unknown type/);
+test("unknown check types are kept for forward compatibility", () => {
+  assert.equal(validatePreconditions([{ id: "future", type: "future-check" }]).length, 1);
   assert.throws(() => validatePreconditions([{ id: "a", type: "manual" }, { id: "a", type: "manual" }]), /duplicate/);
   assert.throws(() => validatePreconditions([{ id: "d", type: "disk-free", bytes: "lots" }]), /bytes/);
+});
+
+test("an unknown required check does not block an older ModSync build", () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "modsync-pre-future-"));
+  try {
+    const pack = basePack([{ id: "future", type: "future-check", required: true }]);
+    const game = { root, build: "42", prefixReady: true, library: root };
+    const out = evaluatePreconditions({ pack, game, root, totalBytes: 1 });
+    assert.equal(out.checks[0].status, "unknown");
+    assert.equal(out.checks[0].blocked, false);
+    assert.equal(out.blocked, false);
+    assert.match(out.checks[0].detail, /does not know the check type/);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
 });
 
 test("validatePack accepts notes and preconditions", () => {
@@ -76,6 +91,52 @@ test("path-exists scopes are validated", () => {
     () => validatePreconditions([{ id: "p", type: "manual", platforms: ["dos"] }]),
     /unknown platform/,
   );
+});
+
+test("path-exists with expect is the backward-compatible version check", () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "modsync-pre-version-"));
+  try {
+    fs.writeFileSync(path.join(root, "runtime.dll"), "Version 5.11.0\n");
+    const pack = basePack([{
+      id: "runtime",
+      type: "path-exists",
+      required: true,
+      path: "runtime.dll",
+      expect: "=5.11.0",
+      source: "text",
+      pattern: "Version ([0-9.]+)",
+    }]);
+    const game = { root, build: "42", prefixReady: true, library: root };
+    const passing = evaluatePreconditions({ pack, game, root, totalBytes: 1 });
+    assert.equal(passing.blocked, false);
+    assert.equal(passing.checks[0].status, "pass");
+
+    fs.writeFileSync(path.join(root, "runtime.dll"), "Version 5.10.0\n");
+    const failing = evaluatePreconditions({ pack, game, root, totalBytes: 1 });
+    assert.equal(failing.blocked, true);
+    assert.equal(failing.checks[0].status, "fail");
+    assert.match(failing.checks[0].detail, /5\.10\.0/);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("component-version validates its requirement and reader", () => {
+  assert.throws(
+    () => validatePreconditions([{ id: "v", type: "component-version", path: "x", expect: "nope" }]),
+    /expect/,
+  );
+  assert.throws(
+    () => validatePreconditions([{ id: "v", type: "component-version", path: "x", expect: ">=1.0", source: "text" }]),
+    /pattern/,
+  );
+  assert.throws(
+    () => validatePreconditions([{ id: "v", type: "component-version", path: "x", expect: ">=1.0", pattern: "(" }]),
+    /regular expression/,
+  );
+  assert.equal(validatePreconditions([
+    { id: "v", type: "component-version", path: "x", expect: ">=1.0", source: "text", pattern: "version\\s+([0-9.]+)" },
+  ]).length, 1);
 });
 
 test("required failures block, optional failures do not", () => {

@@ -193,12 +193,14 @@ export function renderPackDoc(pack: Pack, files: FilesDoc, options: PackDocOptio
   }
 
   if (preconditions.length) {
+    const hasRequirement = preconditions.some((check) => check.expect);
     lines.push("## Preconditions");
     lines.push("");
-    lines.push("| Id | Type | Required | Check |");
-    lines.push("| --- | --- | --- | --- |");
+    lines.push(`| Id | Type | Required |${hasRequirement ? " Requirement |" : ""} Check |`);
+    lines.push(`| --- | --- | --- |${hasRequirement ? " --- |" : ""} --- |`);
     for (const check of preconditions) {
-      lines.push(`| ${cell(check.id)} | ${cell(check.type)} | ${check.required ? "yes" : "no"} | ${cell(check.title || check.hint || "")} |`);
+      const requirement = hasRequirement ? ` ${cell(check.expect || "")} |` : "";
+      lines.push(`| ${cell(check.id)} | ${cell(check.type)} | ${check.required ? "yes" : "no"} |${requirement} ${cell(check.title || check.hint || "")} |`);
     }
     lines.push("");
   }

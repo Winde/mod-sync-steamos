@@ -1,0 +1,11 @@
+{
+  "schema": 1,
+  "id": "outward-aetherial",
+  "game": "outward",
+  "name": "Full Aetherial",
+  "modId": "aetherial",
+  "artId": "aetherial",
+  "description": "Outward Definitive Edition co-op mod pack built from the working BepInEx install.",
+  "notes": [],
+  "preconditions": []
+}

@@ -10,11 +10,13 @@
 
 import * as bg3 from "./bg3";
 import * as infinity from "./infinity";
+import * as outward from "./outward";
 import type { Pack, PackAdapter } from "../types";
 
 const adapters: Record<string, PackAdapter> = {
   bg3,
   infinity,
+  outward,
 };
 
 export function forPack(pack: Pack | null | undefined): PackAdapter | null {

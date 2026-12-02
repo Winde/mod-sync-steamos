@@ -4,6 +4,7 @@ import * as bg1 from "./bg1";
 import * as bg2 from "./bg2";
 import * as iwdee from "./iwdee";
 import * as pstee from "./pstee";
+import * as outward from "./outward";
 import type {
   BuildOption,
   BuildPackOptions,
@@ -28,6 +29,7 @@ const drivers: Record<string, Driver> = {
   bg2,
   iwdee,
   pstee,
+  outward,
 };
 
 export function driverFor(game: string): Driver {
@@ -36,4 +38,4 @@ export function driverFor(game: string): Driver {
   return driver;
 }
 
-export { drivers, eldenring, bg3, bg1, bg2, iwdee, pstee };
+export { drivers, eldenring, bg3, bg1, bg2, iwdee, pstee, outward };

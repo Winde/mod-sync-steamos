@@ -102,6 +102,7 @@ custom install steps (e.g. WeiDU).
 | Baldur's Gate II EE | Snapshot overlay | `bg2` | EEex/InfinityLoader optional | EET is a total conversion and needs replay/base delta |
 | Icewind Dale EE | Snapshot overlay | `iwdee` | EEex/InfinityLoader optional | Expansions are part of the base game |
 | Planescape: Torment EE | Snapshot overlay | `pstee` | none (EEex unsupported) | pure WeiDU/UI; native Linux supported |
+| Outward Definitive Edition | BepInEx plugin tree | `outward` | BepInEx 5 + SideLoader | one folder per plugin; Unity/Mono version gates; Proton needs the `winhttp` override |
 | Icewind Dale II | Snapshot overlay | `iwd2` | none | deferred; needs a GOG/local game provider |
 | EET | Replay/base delta | — | WeiDU + EEex/InfinityLoader | deferred; not a standalone store game |
 
@@ -119,13 +120,38 @@ The four Steam EE games share one implementation:
 See [`INFINITY-ENGINE.md`](INFINITY-ENGINE.md) for the full family design,
 selection rules, and special cases.
 
+### Outward (Definitive Edition)
+
+Outward is the first BepInEx tree driver:
+
+- `src/drivers/outward.ts` — source layout, plugin contents, pack builder, and
+  the game-specific runtime requirements;
+- `src/installers/outward.ts` — `install.type: "outward"` overlay into
+  `Outward_Defed`, with per-file backups for update, rollback, and uninstall;
+- `recipes/outward-aetherial.json` — the working co-op pack.
+
+The pack payload mirrors the Definitive Edition folder: `BepInEx/`, `winhttp.dll`,
+and `doorstop_config.ini`. The builder keeps each plugin in its own
+`BepInEx/plugins/<mod>/` folder. SideLoader reads `manifest.txt` from that folder;
+merging plugins into one directory breaks pack discovery.
+
+The driver also emits version checks for the target's Unity build, Mono profile,
+and embedded Mono runtime. They use `path-exists` plus `expect`, the compatible
+form: older ModSync builds check that the files exist and ignore the version
+fields, so a pack is never rejected just because ModSync is older. The generic
+engine owns reading and comparing versions; the driver owns the Outward paths
+and versions. See [`REQUIREMENTS.md`](REQUIREMENTS.md).
+
 ## Adding a game
 
 1. Add a driver that maps its working install to the pack format.
 2. Define the driver's default `platforms` whenever game paths or loaders differ by OS.
 3. Add one or more recipes in `recipes/`; override platform entries only when needed.
-4. Extend the installer/launch template if the loader or apply step differs.
-5. Add tests with a fake source and fake game root, and run `npm run packs:check`.
+4. Emit the game's real requirements in the driver with `path-exists` plus
+   `expect` (the compatible form) or `component-version`, or in the recipe when
+   they are pack-specific.
+5. Extend the installer/launch template if the loader or apply step differs.
+6. Add tests with a fake source and fake game root, and run `npm run packs:check`.
 
 The restrictions are in `docs/DESIGN.md`. If a game cannot meet them, it needs a
 custom driver, not a change to the core.

@@ -4,6 +4,7 @@ import path from "node:path";
 import * as util from "./util";
 import * as steam from "./steam";
 import * as paths from "./paths";
+import * as versions from "./versions";
 import type {
   CheckResult,
   CheckStatus,
@@ -26,6 +27,7 @@ const CHECK_TYPES = new Set([
   "disk-free",
   "path-exists",
   "dlc-installed",
+  "component-version",
   "manual",
 ]);
 
@@ -51,8 +53,10 @@ export function validatePreconditions(list: unknown): PreconditionConfig[] {
     if (typeof check.id !== "string" || !check.id) throw new Error("pack.json.preconditions: missing id");
     if (seen.has(check.id)) throw new Error(`pack.json.preconditions: duplicate id ${check.id}`);
     seen.add(check.id);
-    if (typeof check.type !== "string" || !CHECK_TYPES.has(check.type)) {
-      throw new Error(`pack.json.preconditions: ${check.id} has unknown type ${String(check.type)}`);
+    // Unknown types are kept for forward compatibility. A newer pack may use a
+    // check this build does not know yet; it must not make the pack unreadable.
+    if (typeof check.type !== "string" || !check.type) {
+      throw new Error(`pack.json.preconditions: ${check.id} needs a type`);
     }
     if (check.required != null && typeof check.required !== "boolean") {
       throw new Error(`pack.json.preconditions: ${check.id} required must be a boolean`);
@@ -62,6 +66,9 @@ export function validatePreconditions(list: unknown): PreconditionConfig[] {
     }
     if (check.hint != null && typeof check.hint !== "string") {
       throw new Error(`pack.json.preconditions: ${check.id} hint must be a string`);
+    }
+    if (check.component != null && typeof check.component !== "string") {
+      throw new Error(`pack.json.preconditions: ${check.id} component must be a string`);
     }
     if (check.platforms != null) {
       if (!Array.isArray(check.platforms) || !check.platforms.length) {
@@ -73,7 +80,8 @@ export function validatePreconditions(list: unknown): PreconditionConfig[] {
         }
       }
     }
-    if (check.type === "path-exists" && check.scope != null && !["home", "game", "tv", "target"].includes(String(check.scope))) {
+    if ((check.type === "path-exists" || check.type === "component-version")
+      && check.scope != null && !["home", "game", "tv", "target"].includes(String(check.scope))) {
       throw new Error(`pack.json.preconditions: ${check.id} scope must be home, game, tv, or target`);
     }
     if (check.type === "game-build" && check.build != null && typeof check.build !== "string") {
@@ -85,10 +93,34 @@ export function validatePreconditions(list: unknown): PreconditionConfig[] {
     if (check.type === "disk-free" && check.scope != null && !["tv", "game", "target"].includes(String(check.scope))) {
       throw new Error(`pack.json.preconditions: ${check.id} scope must be tv, game, or target`);
     }
-    if (check.type === "path-exists") {
+    const hasVersion = check.type === "component-version"
+      || (check.type === "path-exists"
+        && (check.expect != null || check.source != null || check.pattern != null));
+    if (check.type === "path-exists" || hasVersion) {
       const candidates = check.paths || (check.path ? [check.path] : []);
       if (!Array.isArray(candidates) || !candidates.length) {
         throw new Error(`pack.json.preconditions: ${check.id} needs path or paths`);
+      }
+    }
+    if (hasVersion) {
+      if (typeof check.expect !== "string" || !versions.isVersionRequirement(check.expect)) {
+        throw new Error(`pack.json.preconditions: ${check.id} needs a valid expect version requirement`);
+      }
+      if (check.source != null && !["auto", "file", "text"].includes(String(check.source))) {
+        throw new Error(`pack.json.preconditions: ${check.id} source must be auto, file, or text`);
+      }
+      if (check.pattern != null) {
+        if (typeof check.pattern !== "string" || !check.pattern) {
+          throw new Error(`pack.json.preconditions: ${check.id} pattern must be a non-empty string`);
+        }
+        try {
+          new RegExp(check.pattern);
+        } catch {
+          throw new Error(`pack.json.preconditions: ${check.id} pattern is not a valid regular expression`);
+        }
+      }
+      if (check.source === "text" && !check.pattern) {
+        throw new Error(`pack.json.preconditions: ${check.id} source text needs pattern`);
       }
     }
     if (check.type === "dlc-installed") {
@@ -133,6 +165,43 @@ function installedDepots(game: SteamGame | null | undefined): number[] | null {
   return steam.readInstalledDepots(game.library, game.appId);
 }
 
+function checkComponentVersion(
+  check: PreconditionConfig,
+  { game, root, target }: { game: SteamGame | null | undefined; root: string; target: ResolvedTarget },
+): CheckOutcome {
+  const candidates = check.paths || (check.path ? [check.path] : []);
+  const base = check.scope === "tv"
+    ? root
+    : check.scope === "home" ? os.homedir()
+    : check.scope === "target" ? target.dataDir
+    : (game && game.root);
+  if (!base) return unknown("Install target not found.");
+
+  let found = "";
+  let relative = "";
+  for (const rel of candidates) {
+    try {
+      const file = util.safeJoin(base, rel);
+      if (fs.existsSync(file) && fs.statSync(file).isFile()) {
+        found = file;
+        relative = rel;
+        break;
+      }
+    } catch { /* an invalid candidate counts as missing */ }
+  }
+  if (!found) return fail(`Missing ${candidates.join(" or ")}.`);
+
+  const read = versions.readVersion(found, { source: check.source, pattern: check.pattern });
+  if (!read) return unknown(`Could not read a version from ${relative}.`);
+
+  const label = check.component || check.title || "Required component";
+  const expected = String(check.expect || "");
+  if (versions.satisfiesVersion(read.version, expected)) {
+    return pass(`${label} ${read.version} meets ${expected}.`);
+  }
+  return fail(`${label} is ${read.version} (${relative}); this pack needs ${expected}.`);
+}
+
 function checkDlc(
   check: PreconditionConfig,
   { game }: { game: SteamGame | null | undefined },
@@ -173,6 +242,25 @@ interface CheckContext {
   root: string;
   totalBytes: number;
   target: ResolvedTarget;
+}
+
+function checkPathExists(
+  check: PreconditionConfig,
+  { game, root, target }: { game: SteamGame | null | undefined; root: string; target: ResolvedTarget },
+): CheckOutcome {
+  const candidates = check.paths || (check.path ? [check.path] : []);
+  const base = check.scope === "tv"
+    ? root
+    : check.scope === "home" ? os.homedir()
+    : check.scope === "target" ? target.dataDir
+    : (game && game.root);
+  if (!base) return unknown("Install target not found.");
+  for (const rel of candidates) {
+    try {
+      if (fs.existsSync(util.safeJoin(base, rel))) return pass(`Found ${rel}.`);
+    } catch { /* invalid path counts as missing */ }
+  }
+  return fail(`Missing ${candidates.join(" or ")}.`);
 }
 
 function checkOne(check: PreconditionConfig, { pack, game, root, totalBytes, target }: CheckContext): CheckOutcome {
@@ -223,27 +311,20 @@ function checkOne(check: PreconditionConfig, { pack, game, root, totalBytes, tar
         ? pass(`${util.formatBytes(free)} free at ${base}.`)
         : fail(`${util.formatBytes(free)} free at ${base}; need ${util.formatBytes(need)}.`);
     }
-    case "path-exists": {
-      const candidates = check.paths || (check.path ? [check.path] : []);
-      const base = check.scope === "tv"
-        ? root
-        : check.scope === "home" ? os.homedir()
-        : check.scope === "target" ? target.dataDir
-        : (game && game.root);
-      if (!base) return unknown("Install target not found.");
-      for (const rel of candidates) {
-        try {
-          if (fs.existsSync(util.safeJoin(base, rel))) return pass(`Found ${rel}.`);
-        } catch { /* invalid path counts as missing */ }
-      }
-      return fail(`Missing ${candidates.join(" or ")}.`);
-    }
+    case "path-exists":
+      // A path check with `expect` is the compatible form of a version check:
+      // older ModSync builds validate the path and ignore the extra fields.
+      return check.expect
+        ? checkComponentVersion(check, { game, root, target })
+        : checkPathExists(check, { game, root, target });
     case "dlc-installed":
       return checkDlc(check, { game });
+    case "component-version":
+      return checkComponentVersion(check, { game, root, target });
     case "manual":
       return unknown("Needs confirmation.");
     default:
-      return unknown(`Unknown check type ${check.type}.`);
+      return unknown(`This ModSync version does not know the check type ${check.type}. Update ModSync to enforce it.`);
   }
 }
 
@@ -271,7 +352,10 @@ export function evaluatePreconditions({
       result = pass("Confirmed on this TV.");
     }
     const required = check.required === true;
-    const blocked = required && (result.status === "fail"
+    // A check type this build does not know belongs to a newer pack format.
+    // Keep the pack installable instead of turning a ModSync upgrade into a gate.
+    const unknownType = !CHECK_TYPES.has(check.type);
+    const blocked = !unknownType && required && (result.status === "fail"
       || (result.status === "unknown" && check.allowUnknown !== true));
     return {
       id: check.id,
@@ -302,8 +386,9 @@ function defaultTitle(check: PreconditionConfig, pack: Pack): string {
       if (check.scope === "game") return "Enough space in the game library";
       if (check.scope === "target") return "Enough space in the game data folder";
       return "Enough free space";
-    case "path-exists": return "Required files exist";
+    case "path-exists": return check.expect ? (check.component || "Required version") : "Required files exist";
     case "dlc-installed": return "DLC is installed";
+    case "component-version": return check.component ? `${check.component} version` : "Required version";
     case "manual": return "Manual check";
     default: return check.id;
   }
